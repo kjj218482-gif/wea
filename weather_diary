@@ -1,0 +1,340 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+import json
+import os
+from datetime import datetime
+
+class WeatherDiary:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Weather Diary - Дневник погоды")
+        self.root.geometry("950x650")
+        self.root.resizable(True, True)
+        
+        self.entries = []
+        self.filename = "weather_diary.json"
+        self.load_from_file()
+        
+        # Создание интерфейса
+        self.create_input_frame()
+        self.create_filter_frame()
+        self.create_entries_list()
+        self.create_control_buttons()
+        
+        self.refresh_display()
+    
+    def create_input_frame(self):
+        """Создание панели ввода новой записи"""
+        input_frame = ttk.LabelFrame(self.root, text="Добавить новую запись", padding=10)
+        input_frame.pack(fill="x", padx=10, pady=5)
+        
+        # Дата
+        ttk.Label(input_frame, text="Дата (ГГГГ-ММ-ДД):*").grid(row=0, column=0, sticky="w", padx=5, pady=5)
+        self.date_entry = ttk.Entry(input_frame, width=15)
+        self.date_entry.grid(row=0, column=1, padx=5, pady=5)
+        self.date_entry.insert(0, datetime.now().strftime("%Y-%m-%d"))
+        
+        # Температура
+        ttk.Label(input_frame, text="Температура (°C):*").grid(row=0, column=2, sticky="w", padx=5, pady=5)
+        self.temp_entry = ttk.Entry(input_frame, width=10)
+        self.temp_entry.grid(row=0, column=3, padx=5, pady=5)
+        
+        # Описание погоды
+        ttk.Label(input_frame, text="Описание погоды:*").grid(row=1, column=0, sticky="w", padx=5, pady=5)
+        self.desc_entry = ttk.Entry(input_frame, width=40)
+        self.desc_entry.grid(row=1, column=1, columnspan=3, sticky="we", padx=5, pady=5)
+        
+        # Осадки
+        ttk.Label(input_frame, text="Осадки:").grid(row=2, column=0, sticky="w", padx=5, pady=5)
+        self.precipitation_var = tk.BooleanVar()
+        self.precipitation_check = ttk.Checkbutton(input_frame, text="Есть осадки", variable=self.precipitation_var)
+        self.precipitation_check.grid(row=2, column=1, sticky="w", padx=5, pady=5)
+        
+        # Кнопка добавления
+        self.add_btn = ttk.Button(input_frame, text="➕ Добавить запись", command=self.add_entry)
+        self.add_btn.grid(row=3, column=0, columnspan=4, pady=10)
+    
+    def create_filter_frame(self):
+        """Создание панели фильтрации"""
+        filter_frame = ttk.LabelFrame(self.root, text="Фильтрация записей", padding=10)
+        filter_frame.pack(fill="x", padx=10, pady=5)
+        
+        # Фильтр по дате
+        ttk.Label(filter_frame, text="Фильтр по дате:").grid(row=0, column=0, sticky="w", padx=5, pady=5)
+        self.filter_date_entry = ttk.Entry(filter_frame, width=15)
+        self.filter_date_entry.grid(row=0, column=1, padx=5, pady=5)
+        self.filter_date_entry.insert(0, "ГГГГ-ММ-ДД")
+        
+        # Фильтр по температуре
+        ttk.Label(filter_frame, text="Температура выше:").grid(row=0, column=2, sticky="w", padx=5, pady=5)
+        self.filter_temp_entry = ttk.Entry(filter_frame, width=10)
+        self.filter_temp_entry.grid(row=0, column=3, padx=5, pady=5)
+        
+        # Кнопки фильтрации
+        self.filter_btn = ttk.Button(filter_frame, text="🔍 Применить фильтр", command=self.filter_entries)
+        self.filter_btn.grid(row=0, column=4, padx=10, pady=5)
+        
+        self.reset_filter_btn = ttk.Button(filter_frame, text="❌ Сбросить фильтр", command=self.reset_filter)
+        self.reset_filter_btn.grid(row=0, column=5, padx=5, pady=5)
+        
+        # Информация о фильтрации
+        self.filter_info = ttk.Label(filter_frame, text="", foreground="blue")
+        self.filter_info.grid(row=1, column=0, columnspan=6, sticky="w", padx=5, pady=5)
+    
+    def create_entries_list(self):
+        """Создание таблицы для отображения записей"""
+        list_frame = ttk.LabelFrame(self.root, text="Список записей о погоде", padding=10)
+        list_frame.pack(fill="both", expand=True, padx=10, pady=5)
+        
+        # Создание таблицы
+        columns = ("ID", "Дата", "Температура", "Описание", "Осадки", "Действие")
+        self.tree = ttk.Treeview(list_frame, columns=columns, show="headings", height=15)
+        
+        # Настройка заголовков
+        self.tree.heading("ID", text="№")
+        self.tree.heading("Дата", text="Дата")
+        self.tree.heading("Температура", text="Температура (°C)")
+        self.tree.heading("Описание", text="Описание погоды")
+        self.tree.heading("Осадки", text="Осадки")
+        self.tree.heading("Действие", text="Действие")
+        
+        # Настройка ширины колонок
+        self.tree.column("ID", width=40, anchor="center")
+        self.tree.column("Дата", width=100, anchor="center")
+        self.tree.column("Температура", width=100, anchor="center")
+        self.tree.column("Описание", width=300)
+        self.tree.column("Осадки", width=80, anchor="center")
+        self.tree.column("Действие", width=80, anchor="center")
+        
+        # Добавление скроллбара
+        scrollbar = ttk.Scrollbar(list_frame, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=scrollbar.set)
+        
+        self.tree.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        
+        # Привязка клика по кнопке удаления
+        self.tree.bind("<ButtonRelease-1>", self.on_tree_click)
+    
+    def create_control_buttons(self):
+        """Создание кнопок управления"""
+        control_frame = ttk.Frame(self.root)
+        control_frame.pack(fill="x", padx=10, pady=5)
+        
+        self.save_btn = ttk.Button(control_frame, text="💾 Сохранить в JSON", command=self.save_to_file)
+        self.save_btn.pack(side="left", padx=5)
+        
+        self.load_btn = ttk.Button(control_frame, text="📂 Загрузить из JSON", command=self.load_from_file)
+        self.load_btn.pack(side="left", padx=5)
+        
+        self.clear_btn = ttk.Button(control_frame, text="🗑 Очистить все записи", command=self.clear_all)
+        self.clear_btn.pack(side="right", padx=5)
+        
+        # Статистика
+        self.stats_label = ttk.Label(control_frame, text="", foreground="green")
+        self.stats_label.pack(side="right", padx=20)
+    
+    def validate_date(self, date_string):
+        """Валидация формата даты"""
+        try:
+            datetime.strptime(date_string, "%Y-%m-%d")
+            return True
+        except ValueError:
+            return False
+    
+    def validate_temperature(self, temp_string):
+        """Валидация температуры"""
+        try:
+            temp = float(temp_string)
+            return True, temp
+        except ValueError:
+            return False, None
+    
+    def add_entry(self):
+        """Добавление новой записи"""
+        # Получение данных
+        date = self.date_entry.get().strip()
+        temperature = self.temp_entry.get().strip()
+        description = self.desc_entry.get().strip()
+        precipitation = self.precipitation_var.get()
+        
+        # Валидация
+        if not date:
+            messagebox.showerror("Ошибка", "Дата не может быть пустой!")
+            return
+        
+        if not self.validate_date(date):
+            messagebox.showerror("Ошибка", "Неверный формат даты! Используйте ГГГГ-ММ-ДД")
+            return
+        
+        if not temperature:
+            messagebox.showerror("Ошибка", "Температура не может быть пустой!")
+            return
+        
+        is_valid, temp_value = self.validate_temperature(temperature)
+        if not is_valid:
+            messagebox.showerror("Ошибка", "Температура должна быть числом!")
+            return
+        
+        if not description:
+            messagebox.showerror("Ошибка", "Описание погоды не может быть пустым!")
+            return
+        
+        # Добавление записи
+        entry = {
+            "date": date,
+            "temperature": temp_value,
+            "description": description,
+            "precipitation": precipitation
+        }
+        
+        self.entries.append(entry)
+        self.refresh_display()
+        
+        # Очистка полей
+        self.date_entry.delete(0, tk.END)
+        self.date_entry.insert(0, datetime.now().strftime("%Y-%m-%d"))
+        self.temp_entry.delete(0, tk.END)
+        self.desc_entry.delete(0, tk.END)
+        self.precipitation_var.set(False)
+        
+        messagebox.showinfo("Успех", "Запись успешно добавлена!")
+    
+    def delete_entry(self, index):
+        """Удаление записи"""
+        if messagebox.askyesno("Подтверждение", "Вы уверены, что хотите удалить эту запись?"):
+            self.entries.pop(index)
+            self.refresh_display()
+            messagebox.showinfo("Успех", "Запись удалена!")
+    
+    def clear_all(self):
+        """Очистка всех записей"""
+        if messagebox.askyesno("Подтверждение", "Вы уверены, что хотите удалить ВСЕ записи?"):
+            self.entries.clear()
+            self.refresh_display()
+            messagebox.showinfo("Успех", "Все записи удалены!")
+    
+    def filter_entries(self):
+        """Фильтрация записей"""
+        filter_date = self.filter_date_entry.get().strip()
+        filter_temp = self.filter_temp_entry.get().strip()
+        
+        filtered = self.entries.copy()
+        filter_messages = []
+        
+        # Фильтр по дате
+        if filter_date and filter_date != "ГГГГ-ММ-ДД":
+            if self.validate_date(filter_date):
+                filtered = [e for e in filtered if e["date"] == filter_date]
+                filter_messages.append(f"дата = {filter_date}")
+            else:
+                messagebox.showerror("Ошибка", "Неверный формат даты фильтра!")
+                return
+        
+        # Фильтр по температуре
+        if filter_temp:
+            try:
+                temp_threshold = float(filter_temp)
+                filtered = [e for e in filtered if e["temperature"] > temp_threshold]
+                filter_messages.append(f"температура > {temp_threshold}°C")
+            except ValueError:
+                messagebox.showerror("Ошибка", "Температура фильтра должна быть числом!")
+                return
+        
+        # Обновление отображения
+        self.display_entries(filtered)
+        
+        if filter_messages:
+            self.filter_info.config(text=f"🔍 Фильтр применён: {', '.join(filter_messages)}. Найдено: {len(filtered)} записей")
+        else:
+            self.filter_info.config(text="")
+    
+    def reset_filter(self):
+        """Сброс фильтрации"""
+        self.filter_date_entry.delete(0, tk.END)
+        self.filter_date_entry.insert(0, "ГГГГ-ММ-ДД")
+        self.filter_temp_entry.delete(0, tk.END)
+        self.filter_info.config(text="")
+        self.refresh_display()
+    
+    def display_entries(self, entries_to_display):
+        """Отображение записей в таблице"""
+        # Очистка таблицы
+        for row in self.tree.get_children():
+            self.tree.delete(row)
+        
+        # Добавление записей
+        for idx, entry in enumerate(entries_to_display):
+            precipitation_text = "Да" if entry["precipitation"] else "Нет"
+            self.tree.insert("", "end", values=(
+                idx + 1,
+                entry["date"],
+                f"{entry['temperature']:.1f}",
+                entry["description"],
+                precipitation_text,
+                "🗑 Удалить"
+            ), tags=(f"entry_{self.entries.index(entry)}",))
+        
+        # Обновление статистики
+        self.update_statistics(entries_to_display)
+    
+    def refresh_display(self):
+        """Обновление отображения (без фильтрации)"""
+        self.display_entries(self.entries)
+        self.filter_info.config(text="")
+    
+    def update_statistics(self, entries_list):
+        """Обновление статистики"""
+        if not entries_list:
+            self.stats_label.config(text="Всего записей: 0")
+            return
+        
+        total = len(entries_list)
+        avg_temp = sum(e["temperature"] for e in entries_list) / total
+        rainy_days = sum(1 for e in entries_list if e["precipitation"])
+        
+        self.stats_label.config(text=f"📊 Всего: {total} | Средняя температура: {avg_temp:.1f}°C | Дней с осадками: {rainy_days}")
+    
+    def on_tree_click(self, event):
+        """Обработка клика по таблице"""
+        region = self.tree.identify_region(event.x, event.y)
+        if region == "cell":
+            column = self.tree.identify_column(event.x)
+            if column == "#6":  # Колонка "Действие"
+                item = self.tree.identify_row(event.y)
+                if item:
+                    values = self.tree.item(item, "values")
+                    # Получение индекса записи
+                    for i, entry in enumerate(self.entries):
+                        if (entry["date"] == values[1] and 
+                            entry["temperature"] == float(values[2]) and
+                            entry["description"] == values[3]):
+                            self.delete_entry(i)
+                            break
+    
+    def save_to_file(self):
+        """Сохранение в JSON файл"""
+        try:
+            with open(self.filename, "w", encoding="utf-8") as f:
+                json.dump(self.entries, f, indent=4, ensure_ascii=False)
+            messagebox.showinfo("Успех", f"Данные успешно сохранены в файл {self.filename}")
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Ошибка при сохранении: {str(e)}")
+    
+    def load_from_file(self):
+        """Загрузка из JSON файла"""
+        try:
+            if os.path.exists(self.filename):
+                with open(self.filename, "r", encoding="utf-8") as f:
+                    self.entries = json.load(f)
+                self.refresh_display()
+                messagebox.showinfo("Успех", f"Данные успешно загружены из файла {self.filename}")
+            else:
+                messagebox.showwarning("Предупреждение", f"Файл {self.filename} не найден")
+        except Exception as e:
+            messagebox.showerror("Ошибка", f"Ошибка при загрузке: {str(e)}")
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = WeatherDiary(root)
+    root.mainloop()
